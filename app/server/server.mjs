@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { AuthStore, clearCookie, constantTimeTokenMatch, cookieForToken, tokenFromCookie } from './auth.mjs';
 import { loadConfig } from './config.mjs';
-import { isInformationalReceipt } from './detectors.mjs';
+import { isInformationalReceipt, isOneTimeCodeMessage, isOptionalFeedbackRequest } from './detectors.mjs';
 import { JevDetector } from './jev.mjs';
 import { PushService } from './push.mjs';
 import { openDatabase, ThreadmarkStore } from './store.mjs';
@@ -229,6 +229,12 @@ export function createThreadmarkServer(options = {}) {
               priority: analysis.signals.urgency || null, amountMinor: null, currency: null, eventAt: dueAt, notify: true,
               details: { detector: 'jev', model: analysis.model, awaitingReply: true, replyProbability: analysis.signals.replyNeeded },
             });
+          }
+          // Gmail surveys and login codes look like requests to the reader, but
+          // users mark them not relevant. Jev's generic reminder and reply items
+          // are dropped; the user's own rules and monitors still apply.
+          if (isGmailSource(selection.source) && (isOptionalFeedbackRequest(body.text) || isOneTimeCodeMessage(body.text))) {
+            detections = detections.filter((item) => !(item.type === 'reminder' && item.details?.detector === 'jev' && !item.details?.monitorId));
           }
           if (analysis.signals?.suspiciousPayment >= 0.9) {
             for (const detection of detections.filter((item) => item.type === 'payment')) {

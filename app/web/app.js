@@ -1203,8 +1203,12 @@ function priorityBadge(item) {
 }
 
 function promotionalBadge(item) {
-  const probability = Number(item.details?.attentionTriage?.promotional);
-  return item.details?.attentionTriage?.disposition === 'promotional' && Number.isFinite(probability)
+  const triage = item.details?.attentionTriage;
+  if (triage?.disposition === 'promotional' && triage.learnedFromFeedback) {
+    return '<span class="promotional-chip" title="You marked similar items from this sender as not relevant. Move to inbox to undo.">Quiet · your feedback</span>';
+  }
+  const probability = Number(triage?.promotional);
+  return triage?.disposition === 'promotional' && Number.isFinite(probability)
     ? `<span class="promotional-chip" title="Jev promotional probability">Promotional ${Math.round(probability * 100)}%</span>`
     : '';
 }

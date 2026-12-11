@@ -10,6 +10,7 @@ import { ensureVoiceSchema } from './voice.mjs';
 
 const now = () => new Date().toISOString();
 const DEFAULT_PROFILE_ID = 'personal';
+const LEARNED_QUIET_MIN = 2;
 const PROFILE_DEFINITIONS = [
   { id: 'personal', name: 'Personal', description: 'Personal WhatsApp and Gmail attention.' },
   { id: 'dev', name: 'Dev', description: 'Development projects, services, and store activity.' },
@@ -472,9 +473,40 @@ export class ThreadmarkStore {
         detection.details.dueAtConfidence = localDate.confidence;
       }
       if (detection.type === 'payment') this.addPaymentSafety(source, message, detection);
+      this.applyLearnedFeedback(source, message, detection);
       unique.set(detection.key || detection.type, detection);
     }
     return [...unique.values()];
+  }
+
+  // Gmail only: once the user has marked the same kind of item from the same
+  // sender "Not relevant" LEARNED_QUIET_MIN times, and has not since marked one
+  // useful, new ones go to the quiet (promotional) list without a notification.
+  // "Move to inbox" there records useful feedback, which lifts the rule again.
+  // Payment warnings about changed bank details or a suspicious request stay loud.
+  applyLearnedFeedback(source, message, detection) {
+    if (!['gmail_label', 'gmail_sender'].includes(source.kind)) return;
+    if (detection.details?.attentionTriage?.disposition === 'promotional') return;
+    const senderId = String(message.senderId || '').slice(0, 160);
+    if (!senderId) return;
+    const alerts = detection.details?.safetyAlerts || [];
+    if (alerts.some((alert) => /^(?:Bank details changed|Unusual payment request|Jev recommends)/u.test(alert))) return;
+    const key = detection.key || detection.type;
+    const recent = this.db.prepare(`SELECT a.feedback FROM attention_items a
+      JOIN messages m ON m.id=a.message_id JOIN groups g ON g.id=m.group_id
+      WHERE g.profile_id=? AND m.sender_id=? AND substr(a.id, length(a.message_id) + 2)=?
+        AND a.feedback IN ('useful', 'not_relevant')
+      ORDER BY a.feedback_at DESC LIMIT 5`).all(profileFromMessage(message), senderId, key).map((row) => row.feedback);
+    const lastUseful = recent.indexOf('useful');
+    const notRelevant = (lastUseful === -1 ? recent : recent.slice(0, lastUseful)).length;
+    if (notRelevant < LEARNED_QUIET_MIN) return;
+    detection.notify = false;
+    detection.eventAt = null;
+    detection.details.attentionTriage = {
+      ...(detection.details.attentionTriage || { mode: 'active' }),
+      disposition: 'promotional',
+      learnedFromFeedback: { notRelevant },
+    };
   }
 
   addPaymentSafety(source, message, detection) {

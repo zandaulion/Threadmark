@@ -20,7 +20,7 @@ const QUESTIONS = {
     'Does the message in `message` give the recipient a non-payment, non-meeting task or deadline that they should remember? The message may be Romanian or English.',
     {
       true: 'The recipient is asked or reminded to bring, submit, sign, complete, confirm, reply, or otherwise follow up on something.',
-      false: 'There is no task or deadline, or the only matter is a payment or meeting already covered by another category. General advice, rhetorical questions, optional offers, and newsletter suggestions are not personal tasks.',
+      false: 'There is no task or deadline, or the only matter is a payment or meeting already covered by another category. General advice, rhetorical questions, optional offers, and newsletter suggestions are not personal tasks. Satisfaction surveys, rating or review requests, login or verification codes, and privacy-policy or terms updates are not personal tasks.',
     },
   ),
 };
@@ -84,7 +84,7 @@ const CONTEXT_QUESTIONS = {
   ),
   reply_needed: noul(
     'Does `message` directly ask the recipient for an answer, confirmation, decision, document, or other response?',
-    { true: 'The recipient is personally expected to respond or confirm.', false: 'The message is informational, rhetorical, or addressed generally without requiring the recipient to reply.' },
+    { true: 'The recipient is personally expected to respond or confirm.', false: 'The message is informational, rhetorical, or addressed generally without requiring the recipient to reply. A company asking for a rating, review, survey answer or feedback about a purchase or service is optional and does not require a reply.' },
   ),
   suspicious_payment: noul(
     'Does `message` contain a potentially risky or unusual payment request that deserves verification before acting?',

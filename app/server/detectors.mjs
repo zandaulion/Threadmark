@@ -1,13 +1,31 @@
 import { findClockTime, findNumericDate } from './dates.mjs';
 
 const PAYMENT_WORDS = /\b(pay|payment|paid|owe|owes|due|transfer|bank|iban|contribution|plata|plăti|platit|plătit|dator|transfer|virament|cont|cotiza|strângem|strangem)\b/iu;
-const RECEIPT_WORDS = /(?:\border receipt\b|\breceipt\b|\border confirmation\b|\bpurchase confirmation\b|\bpayment (?:confirmation|successful|received|completed)\b|\balready paid\b|\bchitan(?:ță|ta)\b|\bconfirmarea pl(?:ă|a)ții\b|\bplata (?:a fost )?(?:efectuat(?:ă|a)|finalizat(?:ă|a)|confirmat(?:ă|a))\b)/iu;
+// Receipts, order confirmations and payment-processor notices for something the
+// recipient already paid or ordered. User feedback marked these as noise:
+// "Confirmare de plata", "Confirmare înregistrare comandă", "Plata online a fost
+// acceptată", "Plata ... este in curs de procesare". \b does not work after a
+// diacritic, so word ends use a Unicode letter lookahead.
+const RECEIPT_WORDS = new RegExp([
+  String.raw`\border receipt\b`, String.raw`\breceipt\b`, String.raw`\border confirmation\b`, String.raw`\bpurchase confirmation\b`,
+  String.raw`\bpayment (?:confirmation|successful|received|completed|approved|accepted|authori[sz]ed)\b`, String.raw`\balready paid\b`,
+  String.raw`\border (?:placed|confirmed)\b`, String.raw`\bthanks? (?:you )?for your (?:order|purchase)\b`,
+  String.raw`\bchitan(?:ță|ta)(?![\p{L}\p{N}])`,
+  // confirmare plata / confirmare de plata / confirmarea plății / confirmare plati
+  String.raw`\bconfirmare(?:a)? (?:de )?pl(?:ă|a)(?:t|ț)(?:a|ă|ii|i|ilor)(?![\p{L}\p{N}])`,
+  // confirmare comanda / confirmare înregistrare comandă / confirmarea comenzii / confirmarea achiziției
+  String.raw`\bconfirmare(?:a)? (?:(?:î|i)nregistr(?:are|(?:ă|a)rii) )?(?:comand(?:a|ă)|comenzii|achizi(?:ț|t)iei)(?![\p{L}\p{N}])`,
+  // plata (online) a fost aprobată/acceptată/autorizată/înregistrată, plăți înregistrate
+  String.raw`\bpl(?:ă|a)(?:t|ț)(?:a|ă|i|ile) (?:(?:online|dumneavoastr(?:a|ă)|dvs\.?) )?(?:(?:a|au) fost )?(?:efectuat|finalizat|confirmat|aprobat|acceptat|autorizat|(?:î|i)nregistrat)(?:a|ă|e)?(?![\p{L}\p{N}])`,
+  String.raw`\bam (?:î|i)nregistrat plata(?![\p{L}\p{N}])`,
+  String.raw`\bpl(?:ă|a)ta (?:(?:online |dumneavoastr(?:a|ă) |dvs\.? )?(?:- online )?(?:aferent(?:a|ă) [^\n]{0,40})?)?(?:este |e )?(?:î|i)n curs de procesare\b`,
+].join('|'), 'iu');
 // A group member reporting a payment they made: "Am transferat pentru X",
 // "Transferat ING pentru X", "Transfer pe revolut pt X", "din greșeală am
 // transferat de 2 ori". Anchored to the opening so "nu am reușit să fac
 // transferul" or a later mention cannot match.
 const PAYMENT_REPORT = /^\s*(?:(?:bun(?:ă|a) (?:ziua|seara|dimineața|dimineata)|bun(?:ă|a)|salut(?:are)?|hello|hi)[\s,!.]*)?(?:din gre(?:ș|ş|s)eal(?:ă|a)\s+)?(?:(?:eu|noi)\s+)?(?:am\s+)*(?:(?:transferat|virat|pl(?:ă|a)tit|achitat|depus)\b|transfer(?:ul)?\s+(?:(?:pe|in|în|prin)\s+)?(?:\p{L}+\s+)?(?:pentru|pt)\b)/iu;
-const PAYMENT_ACTION = /(?:\b(?:please|kindly) pay\b|\bpay (?:now|by|before|until)\b|\b(?:amount|balance|payment) (?:is )?due\b|\byou owe\b|\b(?:must|needs? to) be paid\b|\btransfer (?:the |this )?(?:payment|funds?|money)\b|\b(?:invoice|bill) (?:is )?(?:due|overdue|unpaid)\b|\b(?:vă|va|te) rog (?:să |sa )?(?:plătești|platesti|plata)\b|\b(?:sum(?:a|ă)|total) de plat(?:ă|a)\b|\b(?:scadent(?:ă|a)?|restant(?:ă|a)?|neachitat(?:ă|a)?)\b|\b(?:achită|achita|plătește|plateste|transferă|transfera|virați|virati)\b)/iu;
+const PAYMENT_ACTION = /(?:\b(?:please|kindly) pay\b|\bpay (?:now|by|before|until)\b|\b(?:amount|balance|payment) (?:is )?due\b|\byou owe\b|\b(?:must|needs? to) be paid\b|\btransfer (?:the |this )?(?:payment|funds?|money)\b|\b(?:invoice|bill) (?:is )?(?:due|overdue|unpaid)\b|\b(?:vă|va|te) rog (?:să |sa )?(?:plătești|platesti|plata)\b|\b(?:sum(?:a|ă)|total) de plat(?:ă|a)\b|\b(?:scadent(?:ă|a)?|restant(?:ă|a)?|neachitat(?:ă|a)?)\b|\b(?:achită|achita|plătește|plateste|transferă|transfera|virați|virati)\b|\b(?:pl(?:ă|a)ti(?:ț|t)i|achita(?:ț|t)i)(?![\p{L}\p{N}]))/iu;
 const SUBSCRIPTION_CONTEXT = /\b(subscription|membership|member plan|subscribed|resubscribed|re-subscribed|abonament|subscrip(?:ție|tie))\b/iu;
 const TEST_TRANSACTION = /^\s*(?:test\s*:|test (?:order|purchase|transaction)\b)/iu;
 const SUBSCRIPTION_EVENTS = [
@@ -109,7 +127,32 @@ export function isInformationalReceipt(text) {
   // Gmail normalization starts with the subject. Limiting receipt evidence to
   // the opening text avoids suppressing a real request that merely mentions an
   // older receipt later in a long thread or newsletter.
-  return (RECEIPT_WORDS.test(value.slice(0, 320)) || PAYMENT_REPORT.test(value)) && !PAYMENT_ACTION.test(value);
+  return (RECEIPT_WORDS.test(value.slice(0, 320)) || PAYMENT_REPORT.test(value)) && !PAYMENT_ACTION.test(withoutReceiptBoilerplate(value));
+}
+
+// A receipt's "Total de plată: 12,00 RON" summary line and a processor's "Vom
+// transfera plata către destinatar" describe the completed transaction, not
+// something the recipient must do.
+function withoutReceiptBoilerplate(text) {
+  return text
+    .replace(/(?<![\p{L}\p{N}])(?:total|sum(?:a|ă)) de plat(?:ă|a)\s*:/giu, '')
+    .replace(/(?<![\p{L}\p{N}])vom transfera(?![\p{L}\p{N}])/giu, '');
+}
+
+// Company satisfaction surveys and review requests ("Cât de mulțumit ai fost",
+// "Recomanzi magazinul?", "Ai 5 minute? ... Spune-ne sincer") read like questions to
+// the recipient, but answering is optional.
+const FEEDBACK_SURVEY = /(?:\bc(?:â|a)t de mul(?:ț|t|ţ)umit\b|\bce p(?:ă|a)rere (?:ai|ave(?:ț|t|ţ)i)\b|\brecomanzi\b|\bne-ai recomanda\b|\bfeedback-ul (?:t(?:ă|a)u|dumneavoastr(?:ă|a))\b|\bp(?:ă|a)rerea ta ne\b|\bspune-ne (?:sincer|p(?:ă|a)rerea)\b|\bai \d+ minute\?|\b(?:evalueaz(?:ă|a)|evalua(?:ț|t)i) (?:comanda|produsul|experien(?:ț|t)a)\b|\blas(?:ă|a) o recenzie\b|\bchestionar(?:ul)? de satisfac(?:ț|t)ie\b|\bhow (?:did we do|was your (?:order|experience|stay|ride|purchase))\b|\bhow likely are you to recommend\b|\brate your (?:experience|order|purchase|stay|ride)\b|\b(?:take|complete) (?:our|a|this) (?:short |quick )?survey\b|\bleave (?:us )?a review\b|\bwe(?:'d| would) love your feedback\b)/iu;
+// Login and verification codes, and "confirm your email" sign-up steps the
+// recipient started themselves seconds earlier.
+const ONE_TIME_CODE = /(?:\b(?:verification|security|login|sign-in|one-time|confirmation) (?:code|passcode|password|pin)\b|\bone-time pass(?:code|word)\b|\bis your (?:\S+ )?code\b|\bconfirm your (?:email|e-mail)(?: address)?\b|\bverify your (?:email|e-mail)(?: address)?\b|\bcod(?:ul)? (?:t(?:ă|a)u )?de (?:verificare|logare|autentificare|confirmare|acces|securitate)\b|\beste codul t(?:ă|a)u\b|\bconfirm(?:ă|a) adresa de (?:e-?mail)\b)/iu;
+
+export function isOptionalFeedbackRequest(text) {
+  return FEEDBACK_SURVEY.test(String(text || '').normalize('NFC').slice(0, 400));
+}
+
+export function isOneTimeCodeMessage(text) {
+  return ONE_TIME_CODE.test(String(text || '').normalize('NFC').slice(0, 400));
 }
 
 function detectSubscription(text, amount) {
