@@ -98,6 +98,7 @@ async function connect() {
       stateName = 'disconnected';
       queueStatus();
       const statusCode = update.lastDisconnect?.error?.output?.statusCode;
+      console.warn(`WhatsApp connection closed (${statusCode ?? 'no status'}: ${update.lastDisconnect?.error?.message || 'unknown'}).`);
       if (statusCode !== DisconnectReason.loggedOut) reconnectTimer = setTimeout(() => void connect(), 5000);
     }
   });
@@ -331,7 +332,8 @@ void connect().catch((error) => {
 });
 
 function createLogger() {
-  const logger = { child: () => logger };
+  // Baileys 7.1's WebAssembly core reads logger.level as a string.
+  const logger = { level: 'silent', child: () => logger };
   for (const level of ['trace', 'debug', 'info', 'warn', 'error', 'fatal']) logger[level] = () => {};
   return logger;
 }
