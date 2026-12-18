@@ -1,5 +1,8 @@
 export function normalizeMessage(message, groupName = '', resolvedContactId = '', selfIds = [], selfName = '') {
   const originalSourceId = message?.key?.remoteJid;
+  // Baileys 7.2 delivers Status posts (personal, group and channel) through messages.upsert,
+  // tagged with statusKind; a group Status carries the group's own JID. They are not chat messages.
+  if (message?.statusKind || originalSourceId === 'status@broadcast') return null;
   const sourceId = originalSourceId?.endsWith('@g.us')
     ? originalSourceId
     : canonicalPhoneId(resolvedContactId) || canonicalPhoneId(originalSourceId) || originalSourceId;
