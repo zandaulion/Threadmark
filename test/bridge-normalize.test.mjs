@@ -15,6 +15,25 @@ test('normalizes incoming individual chat messages as contact sources', () => {
   assert.equal(message.senderId, message.sourceId);
 });
 
+test('ignores Status posts, including group Status that carries the group JID', () => {
+  for (const statusKind of ['personal', 'group', 'channel']) {
+    assert.equal(normalizeMessage({
+      key: { id: `status-${statusKind}`, remoteJid: statusKind === 'group' ? '120363000000000001@g.us' : 'status@broadcast', fromMe: false },
+      statusKind,
+      messageTimestamp: 1_759_320_000,
+      message: { conversation: 'Synthetic status text' },
+    }), null, statusKind);
+  }
+  assert.equal(normalizeMessage({
+    key: { id: 'legacy-status', remoteJid: 'status@broadcast', fromMe: false },
+    message: { conversation: 'Synthetic status text' },
+  }), null);
+  assert.equal(normalizeMessage({
+    key: { id: 'group-chat', remoteJid: '120363000000000001@g.us', participant: '15550100001@s.whatsapp.net', fromMe: false },
+    message: { conversation: 'Ordinary group message' },
+  }, 'Demo group').sourceKind, 'group');
+});
+
 test('resolves LID messages to the canonical phone contact', async () => {
   const lid = '15423915450450@lid';
   const sourceId = await resolveContactSourceId(lid, async (candidate) => {
